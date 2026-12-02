@@ -2,7 +2,7 @@
   "framework": null,
   "functions": {
     "api/audio.py": {
-      "maxDuration": 70,
+      "maxDuration": 300,
       "includeFiles": "deno-part-*.bin"
     }
   }
