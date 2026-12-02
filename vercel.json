@@ -1,5 +1,8 @@
 {
+  "framework": null,
   "functions": {
-    "api/audio.py": { "maxDuration": 70 }
+    "api/audio.py": {
+      "maxDuration": 70
+    }
   }
 }
