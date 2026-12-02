@@ -43,6 +43,19 @@ def bundled_deno():
         os.replace(candidate, dest)
     return dest
 
+def prepare_cookie_file(tmp):
+    cookies = os.environ.get('YOUTUBE_COOKIES', '')
+    if not cookies:
+        raise RuntimeError('YOUTUBE_COOKIES secret is not configured')
+    cookies = cookies.replace('\r\n', '\n').replace('\r', '\n')
+    if not (cookies.startswith('# Netscape HTTP Cookie File') or cookies.startswith('# HTTP Cookie File')):
+        raise RuntimeError('YOUTUBE_COOKIES must be a Netscape cookie file')
+    path = os.path.join(tmp, 'youtube-cookies.txt')
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(cookies.rstrip('\n') + '\n')
+    return path
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         p = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -58,6 +71,8 @@ class handler(BaseHTTPRequestHandler):
                 if time.monotonic() > deadline: raise TimeoutError('Download took too long')
             with tempfile.TemporaryDirectory(prefix='kamui-') as tmp:
                 options = {'quiet':True, 'no_warnings':True, 'noplaylist':True, 'skip_download':True, 'socket_timeout':10, 'retries':0}
+                options['cookiefile'] = prepare_cookie_file(tmp)
+                print('KAMUI cookie diagnostic: secret loaded', flush=True)
                 deno_path = bundled_deno()
                 options['js_runtimes'] = {'deno': {'path': deno_path}}
                 print('KAMUI runtime diagnostic: bundled Deno is ready', flush=True)
