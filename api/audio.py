@@ -1,14 +1,49 @@
-import glob, hmac, json, os, re, shutil, subprocess, tempfile, time, urllib.parse
-from importlib import metadata
+import glob, hashlib, hmac, json, os, platform, re, shutil, subprocess, tempfile, time, urllib.parse, zipfile
 from http.server import BaseHTTPRequestHandler
 MAX_SECONDS = 240
 MAX_BYTES = 3_800_000
 
-class handler(BaseHTTPRequestHandler):
-    def log_message(self, format, *args):
-        # Default logging includes the entire URL, including the API key.
-        pass
+WHEEL_HASH = 'b1d1318e7deda8efd593aefa8b565a827fe71cf83aeff09d3a5ceb047444ca18'
+BINARY_HASH = '368bca08999e02c6911b8f248167b582276b1f547db5712b6e736d7eda1dbda7'
+WHEEL_MEMBER = 'deno-2.9.8.data/scripts/deno'
 
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+def bundled_deno():
+    if platform.system() != 'Linux' or platform.machine().lower() not in ('x86_64', 'amd64'):
+        raise RuntimeError('Bundled Deno requires Linux x86_64')
+    dest = os.path.join(tempfile.gettempdir(), 'kamui-deno-2.9.8')
+    if os.path.isfile(dest) and os.access(dest, os.X_OK) and sha256_file(dest) == BINARY_HASH:
+        return dest
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    parts = [os.path.join(root, 'deno-part-01.bin'), os.path.join(root, 'deno-part-02.bin')]
+    if not all(os.path.isfile(p) for p in parts):
+        raise RuntimeError('Deno bundle parts missing from function; check GitHub files and Vercel includeFiles')
+    with tempfile.TemporaryDirectory(prefix='kamui-deno-') as work:
+        wheel_path = os.path.join(work, 'deno.whl')
+        with open(wheel_path, 'wb') as out:
+            for part in parts:
+                with open(part, 'rb') as inp:
+                    shutil.copyfileobj(inp, out, 1024 * 1024)
+        if sha256_file(wheel_path) != WHEEL_HASH:
+            raise RuntimeError('Deno bundle checksum mismatch')
+        candidate = os.path.join(work, 'deno')
+        with zipfile.ZipFile(wheel_path) as wheel, wheel.open(WHEEL_MEMBER) as inp, open(candidate, 'wb') as out:
+            shutil.copyfileobj(inp, out, 1024 * 1024)
+        if sha256_file(candidate) != BINARY_HASH:
+            raise RuntimeError('Deno executable checksum mismatch')
+        os.chmod(candidate, 0o755)
+        result = subprocess.run([candidate, '--version'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10, check=True)
+        print('KAMUI runtime diagnostic:', result.stdout.decode('utf-8', 'replace').splitlines()[0], flush=True)
+        os.replace(candidate, dest)
+    return dest
+
+class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         p = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         key, supplied = os.environ.get('KAMUI_API_KEY', ''), p.get('key', [''])[0]
@@ -23,27 +58,9 @@ class handler(BaseHTTPRequestHandler):
                 if time.monotonic() > deadline: raise TimeoutError('Download took too long')
             with tempfile.TemporaryDirectory(prefix='kamui-') as tmp:
                 options = {'quiet':True, 'no_warnings':True, 'noplaylist':True, 'skip_download':True, 'socket_timeout':10, 'retries':0}
-                # Look for the executable in the deployed environment, not just
-                # the build machine's Python scripts directory.
-                candidates = [shutil.which('deno')]
-                try:
-                    import deno
-                    candidates.append(deno.find_deno_bin())
-                except (ImportError, FileNotFoundError):
-                    pass
-                try:
-                    dist = metadata.distribution('deno')
-                    for item in dist.files or []:
-                        if item.name == 'deno':
-                            candidates.append(str(dist.locate_file(item)))
-                except metadata.PackageNotFoundError:
-                    pass
-                runtime = next((p for p in candidates if p and os.path.isfile(p) and os.access(p, os.X_OK)), None)
-                if runtime:
-                    options['js_runtimes'] = {'deno': {'path': runtime}}
-                    print('KAMUI runtime diagnostic: Deno executable found', flush=True)
-                else:
-                    print('KAMUI runtime diagnostic: Deno executable not present in deployed function; trying without it', flush=True)
+                deno_path = bundled_deno()
+                options['js_runtimes'] = {'deno': {'path': deno_path}}
+                print('KAMUI runtime diagnostic: bundled Deno is ready', flush=True)
                 with yt_dlp.YoutubeDL(options) as ydl:
                     info = ydl.extract_info('https://www.youtube.com/watch?v='+vid, download=False)
                 duration = info.get('duration') if info else None
