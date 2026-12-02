@@ -1,4 +1,4 @@
-import glob, hmac, json, os, re, shutil, subprocess, tempfile, time, urllib.parse
+import glob, hmac, json, os, re, subprocess, tempfile, time, urllib.parse
 from http.server import BaseHTTPRequestHandler
 MAX_SECONDS = 240
 MAX_BYTES = 3_800_000
@@ -18,12 +18,11 @@ class handler(BaseHTTPRequestHandler):
                 if time.monotonic() > deadline: raise TimeoutError('Download took too long')
             with tempfile.TemporaryDirectory(prefix='kamui-') as tmp:
                 options = {'quiet':True, 'no_warnings':True, 'noplaylist':True, 'skip_download':True, 'socket_timeout':10, 'retries':0}
-                node = shutil.which('node')
-                if node:
-                    options['js_runtimes'] = {'node': {'path': node}}
-                    print('KAMUI runtime diagnostic: node found')
-                else:
-                    print('KAMUI runtime diagnostic: node not found; using yt-dlp default runtime')
+                import deno
+                deno_path = deno.find_deno_bin()
+                if not deno_path: raise RuntimeError('Deno executable was not found')
+                options['js_runtimes'] = {'deno': {'path': deno_path}}
+                print('KAMUI runtime diagnostic: using bundled Deno')
                 with yt_dlp.YoutubeDL(options) as ydl:
                     info = ydl.extract_info('https://www.youtube.com/watch?v='+vid, download=False)
                 duration = info.get('duration') if info else None
