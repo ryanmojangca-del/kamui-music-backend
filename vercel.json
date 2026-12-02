@@ -1,0 +1,5 @@
+{
+  "functions": {
+    "api/audio.py": { "maxDuration": 70 }
+  }
+}
