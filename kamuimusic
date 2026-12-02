@@ -465,7 +465,7 @@ _G.KAMUI_BuildMusic = function()
  if type(writefile)~='function' or type(isfile)~='function' then say('Executor lacks file support',true); return end
  local ok,err=ensureFolders(); if not ok then say('Folder error: '..tostring(err),true); return end
  local chosenTitle=(selectedVideo and normalizeYT(selectedVideo.url)==link and selectedVideo.title) or nil
- local job=startJob(75,'Download timed out; try again')
+ local job=startJob(330,'Download timed out; try again')
  say('Contacting audio service...')
  task.spawn(function()
  local success,problem=pcall(function()
